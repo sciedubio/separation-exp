@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>물과 콩기름의 혼합물 분리 실험</title>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { font-family: 'Pretendard', 'Malgun Gothic', sans-serif; background-color: #f3f4f6; margin: 0; padding: 0; touch-action: none; }
+    .no-select { user-select: none; -webkit-user-select: none; }
+    
+    @keyframes fadeInUp {
+      from { opacity: 0; transform: translateY(10px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .animate-fade-in-up { animation: fadeInUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+    
+    @keyframes flowArc {
+      to { stroke-dashoffset: -20; }
+    }
+    .animate-flow {
+      stroke-dasharray: 10 5;
+      animation: flowArc 0.5s linear infinite;
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useRef } = React;
+
+    // OX 퀴즈 문제 10종 (랜덤 출제 풀 및 해설 추가)
+    const ALL_QUESTIONS = [
+      { q: "서로 섞이지 않는 두 액체는 밀도 차이를 이용해 분리할 수 있다.", a: "O", exp: "밀도가 다르고 서로 섞이지 않는 혼합물은 층을 이루어 분리할 수 있습니다." },
+      { q: "물과 콩기름 중 밀도가 더 큰 것은 콩기름이다.", a: "X", exp: "물의 밀도(1.0g/mL)가 콩기름(약 0.9g/mL)보다 크므로 물이 아래로 가라앉습니다." },
+      { q: "밀도가 큰 액체는 혼합물에서 아래로 가라앉는다.", a: "O", exp: "밀도가 큰 물질이 무거워 아래층을 형성합니다." },
+      { q: "위층 액체(콩기름)는 아래쪽 콕을 열어 분리해야 한다.", a: "X", exp: "위층 액체는 콕에 남아있는 아래층 액체와 섞일 수 있으므로 위쪽 입구로 따라냅니다." },
+      { q: "분별 깔때기의 마개를 열어야 기압 차이로 액체가 아래로 잘 내려간다.", a: "O", exp: "마개를 열어야 바깥 공기가 들어가 기압이 같아져 액체가 아래로 잘 흐릅니다." },
+      { q: "경계면의 혼합물은 오차를 줄이기 위해 새로운 비커에 따로 받아낸다.", a: "O", exp: "경계면에는 두 액체가 섞여 있을 수 있으므로 따로 받아내야 오차가 줄어듭니다." },
+      { q: "물과 콩기름을 분별 깔때기에 넣고 흔들면 완전히 섞여 층을 이루지 않는다.", a: "X", exp: "흔들면 일시적으로 섞인 것처럼 보이나, 가만히 두면 다시 밀도 차에 의해 두 층으로 나뉩니다." },
+      { q: "아래층 액체를 받을 때는 액체가 튀는 것을 막기 위해 관 끝을 비커 벽에 닿게 한다.", a: "O", exp: "액체가 비커 바닥에 부딪혀 사방으로 튀는 것을 막기 위한 올바른 조작법입니다." },
+      { q: "밀도가 작은 액체는 위로 뜨는 성질이 있다.", a: "O", exp: "밀도가 작은 물질은 상대적으로 가벼워서 위로 뜨게 됩니다." },
+      { q: "콩기름(위층 액체)을 위로 따라낼 때는 마개를 닫은 채로 따라내야 한다.", a: "X", exp: "위로 따라낼 때도 마개를 열고 부어야 공기가 통하여 액체가 잘 흘러나옵니다." }
+    ];
+
+    function App() {
+      // --- 상태 변수 ---
+      const [funnelWater, setFunnelWater] = useState(100);
+      const [funnelOil, setFunnelOil] = useState(100);
+      
+      // 비커의 Y좌표를 460 -> 440으로 올려서 글씨가 잘리지 않게 수정
+      const initialBeakers = [
+        { id: 1, water: 0, oil: 0, x: 100, y: 440 },
+        { id: 2, water: 0, oil: 0, x: 220, y: 440 },
+        { id: 3, water: 0, oil: 0, x: 600, y: 440 },
+      ];
+      const origins = { 1: { x: 100, y: 440 }, 2: { x: 220, y: 440 }, 3: { x: 600, y: 440 } };
+      const targetPos = { x: 360, y: 440 };
+      
+      const [beakers, setBeakers] = useState(initialBeakers);
+      const [activeBeakerId, setActiveBeakerId] = useState(null);
+      const [isStopperOpen, setIsStopperOpen] = useState(false);
+      const [isStopcockOpen, setIsStopcockOpen] = useState(false);
+      
+      // 깔때기 상태 (스탠드 고정 vs 드래그 중 기울어짐)
+      const [funnel, setFunnel] = useState({ x: 400, y: 295, rot: 0, isDragging: false });
+      
+      const [modal, setModal] = useState({ 
+        isOpen: true, 
+        type: 'intro', 
+        message: '🧑‍🔬 학생 주도 혼합물 분리 실험\n\n1. 물(아래층)은 콕을 열어 비커에 분리하고 스스로 콕을 닫으세요.\n2. 물이 끝나는 경계면은 다른 비커로 교체하여 분리하세요.\n3. 콩기름(위층)은 분별깔때기를 마우스로 드래그하여 비커에 직접 기울여 부으세요.' 
+      });
+      const [showTeacherGuide, setShowTeacherGuide] = useState(false);
+      const [showSubmitForm, setShowSubmitForm] = useState(false);
+      // 퀴즈 해설 표시를 위한 상태 추가
+      const [quizState, setQuizState] = useState({ active: false, questions: [], currentIndex: 0, score: 0, showExplanation: false, lastAnsweredCorrect: false });
+      
+      // ★ 여기에 선생님의 구글 앱스크립트 웹 앱 URL을 붙여넣으세요! ★
+      // 예시: useState('https://script.google.com/macros/s/AKfycb.../exec');
+      const [sheetUrl, setSheetUrl] = useState('https://script.google.com/macros/s/AKfycbziXBflr0VRI-2ddDM6G1cPWzvYwA9JX2nqmVgnXNSNIUSJ0SbahjtTdSFrT3Ea0FRR/exec'); 
+      const [studentName, setStudentName] = useState('');
+      const [isSubmitting, setIsSubmitting] = useState(false);
+
+      const svgRef = useRef(null);
+      const [draggedBeaker, setDraggedBeaker] = useState(null);
+      const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
+      const [isDropZoneHovered, setIsDropZoneHovered] = useState(false); // 드롭존 하이라이트 상태
+
+      // 물리 엔진 안정화를 위한 Ref (의존성 배열 무한 렌더링 방지)
+      const stateRef = useRef({ funnelWater, funnelOil, beakers, activeBeakerId, isStopcockOpen, isStopperOpen, funnel });
+      useEffect(() => {
+        stateRef.current = { funnelWater, funnelOil, beakers, activeBeakerId, isStopcockOpen, isStopperOpen, funnel };
+      }, [funnelWater, funnelOil, beakers, activeBeakerId, isStopcockOpen, isStopperOpen, funnel]);
+
+      // --- 메인 물리 시뮬레이션 루프 ---
+      useEffect(() => {
+        const interval = setInterval(() => {
+          const s = stateRef.current;
+          
+          // 1. 아래 콕으로 배출 (스탠드에 있을 때만)
+          if (s.isStopcockOpen && s.isStopperOpen && !s.funnel.isDragging && s.activeBeakerId) {
+            if (s.funnelWater > 0) {
+              setFunnelWater(prev => {
+                const amt = Math.min(prev, 0.5);
+                if (amt > 0) setBeakers(bs => bs.map(b => b.id === s.activeBeakerId ? { ...b, water: b.water + amt } : b));
+                return prev - amt;
+              });
+            } else if (s.funnelOil > 0) {
+              // 물이 다 빠졌는데 학생이 콕을 안닫으면 기름이 아래로 쏟아짐! (학생 실수 반영)
+              setFunnelOil(prev => {
+                const amt = Math.min(prev, 0.5);
+                if (amt > 0) setBeakers(bs => bs.map(b => b.id === s.activeBeakerId ? { ...b, oil: b.oil + amt } : b));
+                return prev - amt;
+              });
+            }
+          }
+          
+          // 2. 위로 따라내기 (깔때기를 드래그하여 기울였을 때)
+          if (s.funnel.isDragging && s.isStopperOpen) {
+            // 기울였을 때 깔때기 입구 위치 계산 (rot=100도 기준)
+            const topX = s.funnel.x + 142; 
+            const topY = s.funnel.y + 25;
+            // 입구 아래에 비커가 있는지 판정
+            const targetBeaker = s.beakers.find(b => Math.abs((b.x + 40) - topX) < 55 && topY < b.y + 50);
+            
+            if (targetBeaker) {
+              // 위로 부을 때는 무조건 기름(위층)부터 나옴
+              if (s.funnelOil > 0) {
+                setFunnelOil(prev => {
+                  const amt = Math.min(prev, 0.7); // 붓는 속도가 조금 더 빠름
+                  if (amt > 0) setBeakers(bs => bs.map(b => b.id === targetBeaker.id ? { ...b, oil: b.oil + amt } : b));
+                  return prev - amt;
+                });
+              } else if (s.funnelWater > 0) {
+                setFunnelWater(prev => {
+                  const amt = Math.min(prev, 0.7);
+                  if (amt > 0) setBeakers(bs => bs.map(b => b.id === targetBeaker.id ? { ...b, water: b.water + amt } : b));
+                  return prev - amt;
+                });
+              }
+            }
+          }
+        }, 25);
+        return () => clearInterval(interval);
+      }, []);
+
+      // 분리 완료 감지
+      useEffect(() => {
+        if (funnelWater === 0 && funnelOil === 0 && !modal.isOpen && !showSubmitForm && !quizState.active && quizState.questions.length === 0) {
+          setTimeout(() => {
+            setModal({ isOpen: true, type: 'result', message: '🎉 실험이 종료되었습니다!\n이제 배운 내용을 퀴즈로 확인해봅시다.' });
+            setIsStopcockOpen(false);
+            setFunnel(prev => ({ ...prev, isDragging: false, rot: 0, x: 400, y: 295 }));
+          }, 500);
+        }
+      }, [funnelWater, funnelOil, modal.isOpen, showSubmitForm, quizState.active]);
+
+      // --- 인터랙션 로직 ---
+      const handleStopcockClick = () => {
+        if (!isStopcockOpen) {
+          if (!isStopperOpen) {
+            setModal({ isOpen: true, type: 'error', message: '마개가 닫혀있어 액체가 내려가지 않아요.\n위쪽의 마개를 열어주세요.' });
+            return;
+          }
+          if (!activeBeakerId) {
+            setModal({ isOpen: true, type: 'error', message: '바닥에 쏟아집니다!\n아래에 비커를 먼저 놓아주세요.' });
+            return;
+          }
+        }
+        setIsStopcockOpen(!isStopcockOpen);
+      };
+
+      const getSVGCoords = (e) => {
+        const svg = svgRef.current;
+        const pt = svg.createSVGPoint();
+        pt.x = e.clientX || (e.touches && e.touches[0].clientX);
+        pt.y = e.clientY || (e.touches && e.touches[0].clientY);
+        return pt.matrixTransform(svg.getScreenCTM().inverse());
+      };
+
+      // 비커 드래그 시작
+      const handleBeakerPointerDown = (e, id) => {
+        e.preventDefault();
+        e.stopPropagation();
+        e.target.setPointerCapture(e.pointerId);
+        setDraggedBeaker(id);
+        const coords = getSVGCoords(e);
+        const beaker = beakers.find(b => b.id === id);
+        setDragOffset({ x: coords.x - beaker.x, y: coords.y - beaker.y });
+        
+        setBeakers(prev => {
+          const target = prev.find(b => b.id === id);
+          const others = prev.filter(b => b.id !== id);
+          return [...others, target];
+        });
+      };
+
+      // 분별깔때기 드래그 (기울이기) 시작
+      const handleFunnelPointerDown = (e) => {
+        if (funnelWater > 0) {
+          setModal({ isOpen: true, type: 'error', message: '아직 물(아래층)이 남아있습니다.\n콕을 열어 물과 경계면을 먼저 분리한 후,\n콩기름만 남았을 때 깔때기를 기울여주세요.' });
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        e.target.setPointerCapture(e.pointerId);
+        setIsStopcockOpen(false); // 스탠드에서 빼면 콕은 안전을 위해 잠김
+        const coords = getSVGCoords(e);
+        setDragOffset({ x: coords.x - funnel.x, y: coords.y - funnel.y });
+        setFunnel(prev => ({ ...prev, isDragging: true, rot: 100 }));
+      };
+
+      // 공통 이동 로직
+      const handlePointerMove = (e) => {
+        const coords = getSVGCoords(e);
+        if (draggedBeaker) {
+          const newX = coords.x - dragOffset.x;
+          const newY = coords.y - dragOffset.y;
+          setBeakers(prev => prev.map(b => 
+            b.id === draggedBeaker ? { ...b, x: newX, y: newY } : b
+          ));
+
+          // 드래그 중 드롭존 호버 체크
+          const centerX = newX + 40;
+          const centerY = newY + 60;
+          const inDropZone = Math.abs(centerX - 400) < 80 && Math.abs(centerY - 500) < 100;
+          setIsDropZoneHovered(inDropZone);
+
+        } else if (funnel.isDragging) {
+          setFunnel(prev => ({ ...prev, x: coords.x - dragOffset.x, y: coords.y - dragOffset.y }));
+        }
+      };
+
+      // 공통 드롭 로직
+      const handlePointerUp = (e) => {
+        if (draggedBeaker) {
+          e.target.releasePointerCapture(e.pointerId);
+          const current = beakers.find(b => b.id === draggedBeaker);
+          const centerX = current.x + 40;
+          const centerY = current.y + 60;
+          const inDropZone = Math.abs(centerX - 400) < 80 && Math.abs(centerY - 500) < 100;
+
+          if (inDropZone) {
+            setBeakers(prev => {
+              let next = [...prev];
+              if (activeBeakerId && activeBeakerId !== draggedBeaker) {
+                const oldActive = next.find(b => b.id === activeBeakerId);
+                oldActive.x = origins[activeBeakerId].x;
+                oldActive.y = origins[activeBeakerId].y;
+              }
+              const currentBeaker = next.find(b => b.id === draggedBeaker);
+              currentBeaker.x = targetPos.x;
+              currentBeaker.y = targetPos.y;
+              return next;
+            });
+            setActiveBeakerId(draggedBeaker);
+          } else {
+            setBeakers(prev => prev.map(b => b.id === draggedBeaker ? { ...b, x: origins[b.id].x, y: origins[b.id].y } : b));
+            if (activeBeakerId === draggedBeaker) setActiveBeakerId(null);
+          }
+          setDraggedBeaker(null);
+          setIsDropZoneHovered(false); // 드롭존 하이라이트 해제
+        } else if (funnel.isDragging) {
+          e.target.releasePointerCapture(e.pointerId);
+          // 드래그를 놓으면 스탠드로 자동 복귀
+          setFunnel({ x: 400, y: 295, rot: 0, isDragging: false });
+        }
+      };
+
+      const resetSimulation = () => {
+        setFunnelWater(100);
+        setFunnelOil(100);
+        setBeakers(initialBeakers);
+        setActiveBeakerId(null);
+        setIsStopperOpen(false);
+        setIsStopcockOpen(false);
+        setFunnel({ x: 400, y: 295, rot: 0, isDragging: false });
+        setModal({ isOpen: false, type: '', message: '' });
+        setShowSubmitForm(false);
+        setQuizState({ active: false, questions: [], currentIndex: 0, score: 0, showExplanation: false, lastAnsweredCorrect: false });
+        setStudentName('');
+      };
+
+      // --- 퀴즈 로직 ---
+      const startQuiz = () => {
+        const shuffled = [...ALL_QUESTIONS].sort(() => 0.5 - Math.random()).slice(0, 3);
+        setQuizState({ active: true, questions: shuffled, currentIndex: 0, score: 0, showExplanation: false, lastAnsweredCorrect: false });
+        setModal({ isOpen: false, type: '', message: '' });
+      };
+
+      const handleQuizAnswer = (answer) => {
+        const isCorrect = quizState.questions[quizState.currentIndex].a === answer;
+        const newScore = quizState.score + (isCorrect ? 1 : 0);
+        // 정답 선택 시 바로 다음으로 넘어가지 않고 해설 모드 활성화
+        setQuizState(prev => ({ ...prev, score: newScore, showExplanation: true, lastAnsweredCorrect: isCorrect }));
+      };
+
+      const handleNextQuestion = () => {
+        if (quizState.currentIndex < 2) {
+          setQuizState(prev => ({ ...prev, currentIndex: prev.currentIndex + 1, showExplanation: false }));
+        } else {
+          setQuizState(prev => ({ ...prev, active: false, showExplanation: false }));
+          setModal({ isOpen: true, type: 'quizComplete', message: `🎉 퀴즈 완료!\n총 3문제 중 ${quizState.score}문제를 맞혔습니다.` });
+        }
+      };
+
+      // --- 구글 시트 전송 로직 ---
+      const handleSubmitResults = async () => {
+        if (!studentName.trim()) { alert("이름을 입력해주세요."); return; }
+        if (!sheetUrl) { alert("교사용 가이드에서 구글 스크립트 URL을 먼저 설정해주세요."); return; }
+
+        const sortedBeakers = [...beakers].sort((a,b) => a.id - b.id);
+        const payload = {
+          studentName,
+          b1_water: Math.round(sortedBeakers[0].water),
+          b1_oil: Math.round(sortedBeakers[0].oil),
+          b2_water: Math.round(sortedBeakers[1].water),
+          b2_oil: Math.round(sortedBeakers[1].oil),
+          b3_water: Math.round(sortedBeakers[2].water),
+          b3_oil: Math.round(sortedBeakers[2].oil),
+          quizScore: quizState.score
+        };
+
+        setIsSubmitting(true);
+        try {
+          await fetch(sheetUrl, {
+            method: 'POST', mode: 'no-cors',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify(payload)
+          });
+          alert("결과가 성공적으로 제출되었습니다!");
+          setShowSubmitForm(false);
+        } catch (e) {
+          alert("제출 중 오류가 발생했습니다. URL을 확인해주세요.");
+        } finally {
+          setIsSubmitting(false);
+        }
+      };
+
+      const renderResultText = (b) => {
+        let parts = [];
+        if (b.water > 0) parts.push(`물 ${Math.round(b.water)}%`);
+        if (b.oil > 0) parts.push(`기름 ${Math.round(b.oil)}%`);
+        return parts.length > 0 ? parts.join(', ') : '비어있음';
+      };
+
+      // 아래로 흐르는 상태 확인
+      const isDrainingBottom = isStopcockOpen && isStopperOpen && !funnel.isDragging && activeBeakerId && (funnelWater > 0 || funnelOil > 0);
+      
+      // Top pour rendering logic
+      const topX = funnel.x + 142;
+      const topY = funnel.y + 25;
+      const targetBeakerForTop = beakers.find(b => Math.abs((b.x + 40) - topX) < 55 && topY < b.y + 50);
+      const isPouringTop = funnel.isDragging && isStopperOpen && targetBeakerForTop && (funnelOil > 0 || funnelWater > 0);
+
+      const sortedResultBeakers = [...beakers].sort((a,b) => a.id - b.id);
+
+      return (
+        <div className="min-h-screen flex flex-col items-center py-6 no-select relative">
+          <div className="w-full max-w-[800px] flex justify-between items-center mb-4 px-4">
+            <h1 className="text-2xl font-extrabold text-gray-800 tracking-tight">🧪 혼합물 분리 실험 (밀도 차)</h1>
+            <button onClick={() => setShowTeacherGuide(true)} className="text-sm bg-indigo-50 border border-indigo-200 text-indigo-700 font-bold px-4 py-2 rounded-lg shadow-sm hover:bg-indigo-100 transition">
+              ⚙️ 교사용 연동 가이드
+            </button>
+          </div>
+
+          <div className="relative w-full max-w-[800px] aspect-[4/3] bg-[#e6e8eb] rounded-xl shadow-xl border border-gray-300 overflow-hidden shrink-0">
+            
+            <svg ref={svgRef} viewBox="0 0 800 600" className="w-full h-full touch-none"
+                 onPointerMove={handlePointerMove} onPointerUp={handlePointerUp} onPointerLeave={handlePointerUp}>
+              
+              <defs>
+                {/* 액체 질감 (그라데이션) */}
+                <linearGradient id="waterGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stopColor="#7cbde3"/>
+                  <stop offset="25%" stopColor="#bce0f0"/>
+                  <stop offset="75%" stopColor="#bce0f0"/>
+                  <stop offset="100%" stopColor="#69aacc"/>
+                </linearGradient>
+                <linearGradient id="oilGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stopColor="#d2a319"/>
+                  <stop offset="25%" stopColor="#ecc854"/>
+                  <stop offset="75%" stopColor="#ecc854"/>
+                  <stop offset="100%" stopColor="#b58c14"/>
+                </linearGradient>
+                {/* 유리 광택 */}
+                <linearGradient id="glassShine" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stopColor="rgba(255,255,255,0.8)"/>
+                  <stop offset="15%" stopColor="rgba(255,255,255,0.1)"/>
+                  <stop offset="85%" stopColor="rgba(255,255,255,0)"/>
+                  <stop offset="100%" stopColor="rgba(255,255,255,0.4)"/>
+                </linearGradient>
+                {/* 금속 질감 */}
+                <linearGradient id="metal" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stopColor="#94a3b8"/>
+                  <stop offset="50%" stopColor="#f1f5f9"/>
+                  <stop offset="100%" stopColor="#64748b"/>
+                </linearGradient>
+                <linearGradient id="metalDark" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stopColor="#64748b"/>
+                  <stop offset="50%" stopColor="#475569"/>
+                  <stop offset="100%" stopColor="#334155"/>
+                </linearGradient>
+                <linearGradient id="stopcockGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stopColor="#fca5a5" />
+                  <stop offset="50%" stopColor="#ef4444" />
+                  <stop offset="100%" stopColor="#b91c1c" />
+                </linearGradient>
+                {/* 그림자 효과 */}
+                <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+                  <feDropShadow dx="2" dy="5" stdDeviation="4" floodColor="#000000" floodOpacity="0.15"/>
+                </filter>
+                <filter id="lightShadow" x="-20%" y="-20%" width="140%" height="140%">
+                  <feDropShadow dx="1" dy="2" stdDeviation="2" floodColor="#000000" floodOpacity="0.1"/>
+                </filter>
+                {/* 비커 및 깔때기 클리핑 패스 (라운딩 적용) */}
+                <clipPath id="beakerClip">
+                  <path d="M 6,15 L 6,105 Q 6,113 14,113 L 66,113 Q 74,113 74,105 L 74,15 Z" />
+                </clipPath>
+                <clipPath id="funnel-clip-local">
+                  <path d="M -80,-140 Q -80,-145 -75,-145 L 75,-145 Q 80,-145 80,-140 L 15,65 L 15,145 L -15,145 L -15,65 Z" />
+                </clipPath>
+              </defs>
+
+              <text x="20" y="30" fontSize="18" fill="#4b5563" fontWeight="bold">학생 주도형 실험: 직접 콕을 잠그고 기울이세요</text>
+              
+              {/* 드롭존 타겟 영역 (호버 시 초록색으로 변경) */}
+              <circle cx="400" cy="500" r="45" 
+                      fill={isDropZoneHovered ? "rgba(34, 197, 94, 0.2)" : "none"} 
+                      stroke={isDropZoneHovered ? "#22c55e" : "#94a3b8"} 
+                      strokeWidth="3" strokeDasharray="6 6" opacity={isDropZoneHovered ? "1" : "0.6"} 
+                      className="transition-all duration-200" />
+
+              {/* 스탠드 기둥 및 바닥 (금속 질감 & 그림자) */}
+              <rect x="250" y="580" width="120" height="15" rx="6" fill="url(#metalDark)" filter="url(#shadow)" />
+              <rect x="303" y="100" width="14" height="480" fill="url(#metal)" filter="url(#shadow)" />
+              
+              {/* 스탠드 클램프 */}
+              {!funnel.isDragging && <rect x="310" y="235" width="80" height="12" fill="url(#metalDark)" rx="4" filter="url(#shadow)" />}
+
+              {/* 아래쪽 배출 흐르는 액체 */}
+              {isDrainingBottom && (
+                <rect x="396" y="390" width="8" height="110" fill={funnelWater > 0 ? "#7cbde3" : "#ecc854"} className="animate-pulse" />
+              )}
+
+              {/* 위로 따라내는 액체 궤적 */}
+              {isPouringTop && (
+                <path d={`M ${topX},${topY} Q ${topX+30},${topY-10} ${targetBeakerForTop.x + 40},${targetBeakerForTop.y + 115}`} 
+                      fill="none" stroke={funnelOil > 0 ? "#ecc854" : "#7cbde3"} strokeWidth="12" strokeLinecap="round" opacity="0.9" className="animate-flow pointer-events-none" />
+              )}
+
+              {/* 분별깔때기 그룹 (독립 좌표계) */}
+              <g transform={`translate(${funnel.x}, ${funnel.y}) rotate(${funnel.rot})`} 
+                 onPointerDown={handleFunnelPointerDown}
+                 className={`pointer-events-auto ${funnel.isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}>
+                 
+                 <rect x="-90" y="-160" width="180" height="320" fill="transparent" />
+
+                 {/* 액체 내용물 */}
+                 <g clipPath="url(#funnel-clip-local)">
+                   {/* 콕크 윗부분 관(Stem)에 항상 고여있는 액체 */}
+                   {(funnelOil > 0 || funnelWater > 0) && (
+                     <rect x="-15" y="65" width="30" height="30" fill={funnelWater > 0 ? "url(#waterGrad)" : "url(#oilGrad)"} opacity="0.95" />
+                   )}
+                   
+                   {/* 메인 바디의 액체 */}
+                   {funnelOil > 0 && <rect x="-80" y={65 - ((funnelWater + funnelOil) * 1.4)} width="160" height={funnelOil * 1.4} fill="url(#oilGrad)" opacity="0.95" />}
+                   {funnelWater > 0 && <rect x="-80" y={65 - (funnelWater * 1.4)} width="160" height={funnelWater * 1.4} fill="url(#waterGrad)" opacity="0.95" />}
+                   
+                   {/* 표면 하이라이트 (메니스커스 느낌) */}
+                   {funnelOil > 0 && <rect x="-80" y={65 - ((funnelWater + funnelOil) * 1.4)} width="160" height="3" fill="rgba(255,255,255,0.6)" pointerEvents="none" />}
+                   {funnelWater > 0 && funnelOil === 0 && <rect x="-80" y={65 - (funnelWater * 1.4)} width="160" height="3" fill="rgba(255,255,255,0.6)" pointerEvents="none" />}
+                 </g>
+
+                 {/* 깔때기 외곽선 & 광택 (그림자 포함) */}
+                 <path d="M -80,-140 Q -80,-145 -75,-145 L 75,-145 Q 80,-145 80,-140 L 15,65 L 15,145 L -15,145 L -15,65 Z" fill="none" stroke="#94a3b8" strokeWidth="5" strokeLinejoin="round" filter="url(#shadow)" />
+                 <path d="M -77,-140 Q -77,-142 -75,-142 L 75,-142 Q 77,-142 77,-140 L 12,65 L 12,145 L -12,145 L -12,65 Z" fill="none" stroke="url(#glassShine)" strokeWidth="6" strokeLinejoin="round" pointerEvents="none" />
+                 <line x1="-80" y1="-145" x2="80" y2="-145" stroke="#94a3b8" strokeWidth="5" strokeLinecap="round" />
+
+                 {/* 드래그 힌트 아이콘 */}
+                 {!funnel.isDragging && funnelWater === 0 && funnelOil > 0 && (
+                   <g transform="translate(100, -80)" className="pointer-events-none animate-pulse">
+                     <path d="M 0,0 L 20,-20 M 20,-20 L 5,-20 M 20,-20 L 20,-5" fill="none" stroke="#f59e0b" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" filter="url(#lightShadow)"/>
+                     <text x="30" y="-15" fill="#d97706" fontSize="15" fontWeight="900" filter="url(#lightShadow)">드래그해서 기울이기</text>
+                   </g>
+                 )}
+
+                 {/* 마개 열림 경고 */}
+                 {funnel.isDragging && !isStopperOpen && (
+                   <text x="0" y="-170" textAnchor="middle" fontSize="16" fill="#ef4444" fontWeight="bold" className="pointer-events-none" filter="url(#lightShadow)">마개를 열어야 부어집니다!</text>
+                 )}
+
+                 {/* 콕 (로컬 Y=95) - 입체적인 콕크 디자인 */}
+                 <g transform={`translate(0, 95) rotate(${isStopcockOpen ? 90 : 0})`} 
+                    className="cursor-pointer pointer-events-auto hover:opacity-80 transition-opacity" 
+                    onPointerDown={(e) => { e.stopPropagation(); handleStopcockClick(); }}>
+                   <rect x="-26" y="-10" width="52" height="20" rx="10" fill="url(#stopcockGrad)" filter="url(#shadow)" />
+                   <circle cx="0" cy="0" r="5" fill="#7f1d1d" />
+                 </g>
+
+                 {/* 마개 (로컬 Y=-155) - 유리/고무 마개 디자인 */}
+                 {!isStopperOpen && <text x="0" y="-180" textAnchor="middle" fontSize="15" fill="#e74c3c" fontWeight="bold" className="pointer-events-none">마개</text>}
+                 <g transform={isStopperOpen ? `translate(90, -200) rotate(45)` : `translate(0, -155)`} 
+                    className="cursor-pointer pointer-events-auto hover:opacity-80 transition-transform" 
+                    onPointerDown={(e) => { e.stopPropagation(); setIsStopperOpen(!isStopperOpen); }}>
+                   <path d="M -18,0 L 18,0 L 24,15 L -24,15 Z" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="2" filter="url(#lightShadow)" />
+                   <rect x="-14" y="-14" width="28" height="14" rx="4" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="2" filter="url(#lightShadow)" />
+                 </g>
+              </g>
+
+              {/* 비커 렌더링 */}
+              {beakers.map(b => (
+                <g key={b.id} transform={`translate(${b.x}, ${b.y})`} className="cursor-grab active:cursor-grabbing pointer-events-auto" onPointerDown={(e) => handleBeakerPointerDown(e, b.id)}>
+                  <rect x="-10" y="-10" width="100" height="150" fill="transparent" />
+                  
+                  {/* 액체 렌더링 (라운드 클리핑 적용) */}
+                  <g clipPath="url(#beakerClip)">
+                    {b.oil > 0 && <rect x="5" y={113 - ((b.water + b.oil) * 0.95)} width="70" height={b.oil * 0.95} fill="url(#oilGrad)" opacity="0.95" />}
+                    {b.water > 0 && <rect x="5" y={113 - (b.water * 0.95)} width="70" height={b.water * 0.95} fill="url(#waterGrad)" opacity="0.95" />}
+                    {/* 표면 하이라이트 */}
+                    {b.oil > 0 && <rect x="5" y={113 - ((b.water + b.oil) * 0.95)} width="70" height="3" fill="rgba(255,255,255,0.5)" pointerEvents="none" />}
+                    {b.water > 0 && b.oil === 0 && <rect x="5" y={113 - (b.water * 0.95)} width="70" height="3" fill="rgba(255,255,255,0.5)" pointerEvents="none" />}
+                  </g>
+
+                  {/* 비커 유리 및 주둥이 (그림자 포함) */}
+                  <path d="M 5,15 L 5,105 Q 5,115 15,115 L 65,115 Q 75,115 75,105 L 75,15" fill="none" stroke="#94a3b8" strokeWidth="4" strokeLinecap="round" filter="url(#shadow)" />
+                  <path d="M 5,15 Q -2,10 -3,5 Q 2,8 5,15 Z" fill="#94a3b8" />
+                  
+                  {/* 유리 광택 오버레이 */}
+                  <path d="M 8,15 L 8,105 Q 8,112 15,112 L 65,112 Q 72,112 72,105 L 72,15" fill="none" stroke="url(#glassShine)" strokeWidth="6" pointerEvents="none" />
+
+                  {/* 눈금선 */}
+                  <line x1="5" y1="35" x2="18" y2="35" stroke="#94a3b8" strokeWidth="2" />
+                  <line x1="5" y1="55" x2="18" y2="55" stroke="#94a3b8" strokeWidth="2" />
+                  <line x1="5" y1="75" x2="18" y2="75" stroke="#94a3b8" strokeWidth="2" />
+                  <line x1="5" y1="95" x2="18" y2="95" stroke="#94a3b8" strokeWidth="2" />
+                  
+                  {/* 글씨가 잘리지 않도록 y 좌표를 145에서 135로 올림 */}
+                  <text x="40" y="135" textAnchor="middle" fontSize="15" fill="#334155" fontWeight="900" className="select-none pointer-events-none" filter="url(#lightShadow)">
+                    {b.id}번 비커
+                  </text>
+                </g>
+              ))}
+            </svg>
+
+            {/* 재설정 버튼 위치 수정: 우측 하단(bottom-5 right-5)에서 우측 상단(top-4 right-4)으로 이동하여 3번 비커 겹침 방지 */}
+            <button onClick={resetSimulation} className="absolute top-4 right-4 bg-[#a83b31] text-white px-5 py-2.5 rounded-lg shadow-md hover:bg-red-800 font-bold transition-colors z-10">
+              다시하기
+            </button>
+
+            {/* --- 오버레이 모달들 --- */}
+            {modal.isOpen && (
+              <div className="absolute inset-0 bg-gray-900/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+                <div className="bg-white rounded-2xl p-6 sm:p-8 shadow-2xl max-w-md w-full max-h-[90vh] overflow-y-auto text-center border-4 border-[#4ba0e3] animate-fade-in-up">
+                  <p className="text-[16px] font-bold text-gray-800 whitespace-pre-line leading-relaxed mb-6">
+                    {modal.message}
+                  </p>
+                  
+                  {modal.type === 'result' && (
+                    <div className="bg-gray-50 p-4 rounded-xl border border-gray-200 mb-6 text-left space-y-3 font-medium text-gray-700">
+                      <p className="flex justify-between border-b pb-1"><span>1번 비커:</span> <span className="text-[#4ba0e3]">[ {renderResultText(sortedResultBeakers[0])} ]</span></p>
+                      <p className="flex justify-between border-b pb-1"><span>2번 비커:</span> <span className="text-[#4ba0e3]">[ {renderResultText(sortedResultBeakers[1])} ]</span></p>
+                      <p className="flex justify-between"><span>3번 비커:</span> <span className="text-[#4ba0e3]">[ {renderResultText(sortedResultBeakers[2])} ]</span></p>
+                    </div>
+                  )}
+
+                  <div className="flex justify-center gap-3">
+                    {modal.type === 'result' ? (
+                      <>
+                        <button onClick={startQuiz} className="bg-green-600 text-white px-5 py-2.5 rounded-xl font-bold hover:bg-green-700 transition flex-1 shadow-md">OX 퀴즈 풀기</button>
+                        <button onClick={resetSimulation} className="bg-gray-400 text-white px-5 py-2.5 rounded-xl font-bold hover:bg-gray-500 transition shadow-md">닫기</button>
+                      </>
+                    ) : modal.type === 'quizComplete' ? (
+                      <>
+                        <button onClick={() => {setModal({...modal, isOpen:false}); setShowSubmitForm(true);}} className="bg-blue-600 text-white px-5 py-2.5 rounded-xl font-bold hover:bg-blue-700 transition flex-1 shadow-md">결과 제출하기</button>
+                      </>
+                    ) : (
+                      <button onClick={() => setModal({ ...modal, isOpen: false })} className="bg-[#4ba0e3] text-white px-10 py-2.5 rounded-xl font-bold hover:bg-blue-600 transition shadow-md text-lg">확인</button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* OX 퀴즈 모달 */}
+            {quizState.active && quizState.questions.length > 0 && (
+              <div className="absolute inset-0 bg-gray-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+                <div className="bg-white rounded-2xl p-6 sm:p-8 shadow-2xl max-w-md w-full max-h-[90vh] overflow-y-auto text-center border-4 border-yellow-400 animate-fade-in-up">
+                  <h2 className="text-xl font-extrabold text-yellow-600 mb-2">🤔 확인 퀴즈 ({quizState.currentIndex + 1}/3)</h2>
+                  <div className="h-2 w-full bg-gray-200 rounded-full mb-6 overflow-hidden shrink-0">
+                    <div className="h-full bg-yellow-400 transition-all duration-300" style={{ width: `${((quizState.currentIndex) / 3) * 100}%` }}></div>
+                  </div>
+                  
+                  <p className="text-lg font-bold text-gray-800 leading-relaxed mb-6 break-keep">
+                    {quizState.questions[quizState.currentIndex].q}
+                  </p>
+                  
+                  {!quizState.showExplanation ? (
+                    <div className="flex gap-4">
+                      <button onClick={() => handleQuizAnswer('O')} className="flex-1 bg-blue-500 text-white aspect-square max-h-24 rounded-2xl font-black text-5xl hover:bg-blue-600 transition shadow-md hover:scale-105">O</button>
+                      <button onClick={() => handleQuizAnswer('X')} className="flex-1 bg-red-500 text-white aspect-square max-h-24 rounded-2xl font-black text-5xl hover:bg-red-600 transition shadow-md hover:scale-105">X</button>
+                    </div>
+                  ) : (
+                    <div className="animate-fade-in-up flex flex-col h-full">
+                      <div className={`p-4 rounded-xl mb-4 font-bold text-lg shrink-0 ${quizState.lastAnsweredCorrect ? 'bg-green-100 text-green-700 border-2 border-green-300' : 'bg-red-100 text-red-700 border-2 border-red-300'}`}>
+                        {quizState.lastAnsweredCorrect ? '⭕ 정답입니다!' : '❌ 틀렸습니다!'}
+                      </div>
+                      <div className="bg-gray-50 p-4 rounded-lg text-sm text-gray-700 font-medium mb-5 text-left leading-relaxed">
+                        <span className="font-bold text-blue-600 block mb-1">💡 해설</span>
+                        {quizState.questions[quizState.currentIndex].exp}
+                      </div>
+                      <button onClick={handleNextQuestion} className="w-full bg-yellow-500 text-white py-3 rounded-xl font-bold hover:bg-yellow-600 transition shadow-md text-lg shrink-0">
+                        {quizState.currentIndex < 2 ? '다음 문제 ➡️' : '결과 확인하기'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* 구글 폼 제출 모달 */}
+            {showSubmitForm && (
+              <div className="absolute inset-0 bg-gray-900/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+                <div className="bg-white rounded-2xl p-6 sm:p-7 shadow-2xl w-80 max-h-[90vh] overflow-y-auto text-center animate-fade-in-up border-4 border-green-500">
+                  <h2 className="text-xl font-bold text-gray-800 mb-2">결과 제출</h2>
+                  <p className="text-sm font-bold text-blue-600 mb-4">내 점수: {quizState.score}점 / 3점</p>
+                  <input type="text" placeholder="예: 2101 홍길동" value={studentName} onChange={e => setStudentName(e.target.value)}
+                         className="w-full p-3 border-2 border-gray-300 rounded-xl mb-5 focus:outline-none focus:border-green-500 text-center font-bold" />
+                  <div className="flex gap-2">
+                    <button onClick={handleSubmitResults} disabled={isSubmitting} className="flex-1 bg-green-600 text-white py-3 rounded-xl font-bold hover:bg-green-700 transition shadow-md disabled:bg-gray-400">
+                      {isSubmitting ? '전송 중...' : '제출하기'}
+                    </button>
+                    <button onClick={() => setShowSubmitForm(false)} className="bg-gray-400 text-white px-4 py-3 rounded-xl font-bold hover:bg-gray-500 transition shadow-md">취소</button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* 교사용 가이드 모달 */}
+            {showTeacherGuide && (
+              <div className="absolute inset-0 bg-gray-900/70 flex items-center justify-center z-50 p-6">
+                <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg flex flex-col max-h-full overflow-hidden animate-fade-in-up border-4 border-indigo-300">
+                  <div className="bg-indigo-50 p-4 border-b border-indigo-100 flex justify-between items-center">
+                    <h2 className="text-lg font-bold text-indigo-900">👨‍🏫 교사용 구글 시트 연동 가이드</h2>
+                    <button onClick={() => setShowTeacherGuide(false)} className="text-gray-500 hover:text-gray-800 text-2xl font-bold leading-none">&times;</button>
+                  </div>
+                  <div className="p-5 overflow-y-auto text-sm text-gray-700 space-y-3 leading-relaxed">
+                    <p className="bg-yellow-50 p-2 rounded text-yellow-800 text-xs font-semibold mb-3">
+                      💡 본 페이지 자체를 웹에 배포(호스팅)하시더라도, 각 학급의 학생 데이터는 교사 본인의 구글 드라이브로 수합되어야 하므로 아래의 고유 웹 앱 URL 설정이 필요합니다.
+                    </p>
+                    <ol className="list-decimal pl-5 space-y-2">
+                      <li>구글 드라이브 새 스프레드시트 생성 후 <span className="font-semibold bg-gray-100 px-1 rounded">확장 프로그램 &gt; Apps Script</span> 접속</li>
+                      <li>아래 코드를 복사하여 기존 코드를 지우고 붙여넣습니다.</li>
+                      <pre className="bg-slate-800 text-green-400 p-3 rounded-lg text-[11px] overflow-x-auto shadow-inner select-all">
+{`function doPost(e) {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  var data = JSON.parse(e.postData.contents);
+  sheet.appendRow([
+    new Date(), 
+    data.studentName, 
+    data.b1_water, data.b1_oil, 
+    data.b2_water, data.b2_oil, 
+    data.b3_water, data.b3_oil,
+    data.quizScore + " / 3"
+  ]);
+  return ContentService.createTextOutput("Success").setMimeType(ContentService.MimeType.TEXT);
+}`}
+                      </pre>
+                      <li>우측 상단 <span className="font-semibold bg-gray-100 px-1 rounded">배포 &gt; 새 배포</span> 클릭 (웹 앱, 모든 사용자 권한)</li>
+                      <li>생성된 <b>'웹 앱 URL'</b>을 복사하여 아래에 붙여넣습니다.</li>
+                    </ol>
+                    <div className="mt-4 pt-4 border-t">
+                      <label className="block text-xs font-bold text-gray-600 mb-1">앱 스크립트 웹 앱 URL 입력:</label>
+                      <input type="text" placeholder="https://script.google.com/macros/s/..." value={sheetUrl} onChange={e => setSheetUrl(e.target.value)}
+                             className="w-full p-2 border-2 border-indigo-200 rounded-lg focus:outline-none focus:border-indigo-500 text-xs" />
+                    </div>
+                  </div>
+                  <div className="p-4 bg-gray-50 border-t flex justify-end">
+                    <button onClick={() => setShowTeacherGuide(false)} className="bg-indigo-600 text-white px-6 py-2 rounded-lg font-bold hover:bg-indigo-700 shadow-md">설정 완료 / 닫기</button>
+                  </div>
+                </div>
+              </div>
+            )}
+            
+          </div>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
